@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>One shock, many futures</title>
+<meta name="claude:search" content="A 105-second schematic animation about entropy weak solutions of the 2D compressible Euler equations. Viewers play, pause and scrub through five scenes: the shock jump, the weak form, the entropy condition, non-unique convex integration solutions, and selection by vanishing viscosity.">
+<style>
+:root{--bg:#f4f5f7;--fg:#161a22;--mut:#5b6475;--line:#d5d9e1;--acc:#0b6bcb}
+@media (prefers-color-scheme:dark){:root{--bg:#0e1117;--fg:#e8ebf1;--mut:#9aa3b5;--line:#2a3040;--acc:#6cb6ff}}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.5 system-ui,sans-serif}
+main{max-width:980px;margin:0 auto;padding:16px}
+h1{font-size:22px;margin:4px 0 12px}
+canvas{display:block;width:100%;aspect-ratio:16/9;background:#10141d;border-radius:10px;cursor:pointer}
+#cap{font-size:19px;font-weight:600;min-height:3em;margin:12px 0 2px}
+#note{color:var(--mut);font-size:14px;min-height:6em;margin:0}
+.bar{display:flex;gap:10px;align-items:center;margin:10px 0}
+input[type=range]{flex:1;min-width:0;accent-color:var(--acc)}
+button{font:inherit;color:var(--fg);background:transparent;border:1px solid var(--line);border-radius:8px;padding:6px 12px;cursor:pointer}
+button[aria-current=true]{border-color:var(--acc);color:var(--acc)}
+#ch{display:flex;flex-wrap:wrap;gap:6px}
+</style></head><body><main>
+<h1>One shock, many futures</h1>
+<canvas id="c" width="1280" height="720" aria-label="Schematic animation of a planar shock"></canvas>
+<div class="bar"><button id="pp">Play</button><input id="sk" type="range" min="0" max="105" step="0.05" value="0" aria-label="Timeline"><span id="tm">0:00</span></div>
+<div id="ch"></div>
+<p id="cap"></p><p id="note"></p>
+<script>
+const C=document.getElementById('c'),g=C.getContext('2d'),$=i=>document.getElementById(i);
+const S=[
+ {a:0,n:'1 The jump',c:"At a shock, the derivative doesn't exist.",d:"Dense gas pushes into still, thinner gas. Both density and velocity jump. Colour shows density, and dots show how the gas moves. Watch the green parcel: it is squeezed to half its width, so its density doubles. With no viscosity there is no in-between colour."},
+ {a:15,n:'2 Weak solution',c:"Don't differentiate the jump. Test it with something smooth.",d:"φ is a smooth weighting function that we choose. The window is the stretch between the dashed lines, where φ is above zero. Gas enters on the left, and none leaves on the right because the gas there is still. Integrating by parts moves the derivatives from the jumpy ρ onto φ. The first bar is how fast the weighted mass inside the window grows; the second is gas flowing in minus gas flowing out. φ is held still here (∂ₜφ = 0). A weak solution must satisfy ③ for every test function."},
+ {a:40,n:'3 Entropy filter',c:"Energy may be lost at a shock, never created.",d:"Both fronts conserve mass and momentum. Only the compression shock satisfies the energy inequality."},
+ {a:55,n:'4 Many futures',c:"Same start, same laws, different futures. Infinitely many, in fact.",d:"A single flat jump can evolve in more than one way. Besides the ordinary shock (A), a mathematical method called convex integration builds solutions (B, C and infinitely many others) in which a widening wedge of gas moves in rapidly alternating directions, although nothing in the starting data suggests it. Arrows show velocity. Directions are not limited to the ones drawn; B and C are two examples of how they can be mixed. This is a sketch: the real flips are infinitely fine, and the refinement steps are stages of the construction, not time. Non-uniqueness shown by Chiodaroli, De Lellis and Kreml (2015) for particular data; Klingenberg and Markfelder (2018) extended it to data whose 1D solution contains a shock."},
+ {a:80,n:'5 Which is real?',c:"Which answer is physical? The one that viscosity leads to.",d:"A sketch of the result, not a calculation. It holds under conditions (Chen, Cheng, Vasseur and Wang, 2026 preprint): isentropic gas with pressure ρ^γ, 1<γ≤2; viscosity μ=ρ, λ=0; small density jump; near-planar data on a strip periodic across; uniqueness up to a shift in position, only among these Navier–Stokes limits. The other solutions still solve Euler. That wedge solutions B and C cannot be such limits is inferred from the uniqueness statement."}];
+const clamp=(x,a=0,b=1)=>Math.max(a,Math.min(b,x)),ease=x=>{x=clamp(x);return x*x*(3-2*x)},mix=(a,b,k)=>a+(b-a)*k;
+const LO=[35,62,105],HI=[240,166,74];
+const col=k=>`rgb(${LO.map((v,i)=>Math.round(mix(v,HI[i],clamp(k))))})`;
+function txt(s,x,y,size=30,color='#e8ebf1',al='center',w=500){g.font=`${w} ${size}px system-ui,sans-serif`;g.fillStyle=color;g.textAlign=al;g.textBaseline='middle';g.fillText(s,x,y)}
+function box(x,y,w,h,c){g.fillStyle=c;g.fillRect(x,y,w,h)}
+function line(p,c,w=4,dash=[]){g.beginPath();p.forEach((q,i)=>i?g.lineTo(...q):g.moveTo(...q));g.strokeStyle=c;g.lineWidth=w;g.setLineDash(dash);g.stroke();g.setLineDash([])}
+/* Gas panel. Front at pixel xs. Dots follow particle paths: left speed uL, right gas moves at uR (px/s), front speed s. */
+function dots(x,y,w,h,x0,tau,s,uL,uR){
+ g.save();g.beginPath();g.rect(x,y,w,h);g.clip();g.fillStyle='rgba(255,255,255,.75)';
+ for(let i=-60;i<50;i++){const p0=x0+(i<0?i*24+12:i*48+24);let p;
+  if(p0<x0){p=p0+uL*tau}else{const hit=(p0-x0)/(s-uR);p=tau<hit?p0+uR*tau:p0+uR*hit+uL*(tau-hit)}
+  for(let j=0;j<Math.floor(h/45);j++){g.beginPath();g.arc(p+(j%2)*22,y+24+j*45,4,0,7);g.fill()}}
+ g.restore()}
+function flat(x,y,w,h,xs,left=1,right=0){box(x,y,clamp(xs-x,0,w),h,col(left));box(clamp(xs,x,x+w),y,clamp(x+w-xs,0,w),h,col(right))}
+function front(xs,y,h){line([[xs,y],[xs,y+h]],'#fff',5)}
+function legend(){const gr=g.createLinearGradient(40,0,240,0);gr.addColorStop(0,col(0));gr.addColorStop(1,col(1));box(40,28,200,18,gr);txt('thin',40,68,22,'#9aa3b5','left');txt('dense',240,68,22,'#9aa3b5','right')}
+
+function s1(u){
+ const x0=300,s=46,tau=u,xs=x0+s*tau;
+ flat(80,100,1120,250,xs);dots(80,100,1120,250,x0,tau,s,s/2,0);front(xs,100,250);
+ /* a tagged parcel of gas: its two edges follow particle paths */
+ const at=p0=>{const hit=(p0-x0)/s;return tau<hit?p0:p0+s/2*(tau-hit)},pa=at(x0+240),pb=at(x0+432);
+ box(pa,100,pb-pa,250,'rgba(126,224,195,.22)');line([[pa,100],[pa,350]],'#7ee0c3',5);line([[pb,100],[pb,350]],'#7ee0c3',5);
+ const wd=Math.round((pb-pa)/1.92);
+ txt('same gas: width '+wd+'%, average density '+(100/wd).toFixed(1)+'×',clamp((pa+pb)/2,330,950),380,28,'#7ee0c3');
+ txt('shock →',xs,72,28);
+ line([[80,420],[80,640],[1200,640]],'#566079',3);txt('density',95,415,26,'#9aa3b5','left');txt('position x',1195,672,26,'#9aa3b5','right');
+ line([[80,470],[xs,470],[xs,600],[1200,600]],col(1),7);
+ const k=ease((u-4)/6),a=mix(.25,Math.PI/2,k),L=110;
+ if(u>4){line([[xs-Math.cos(a)*L,535-Math.sin(a)*L],[xs+Math.cos(a)*L,535+Math.sin(a)*L]],u>10?'#ff6b6b':'#fff',4,u>10?[12,12]:[]);
+  txt(u>10?'slope → ∞ :  ∂ρ/∂x undefined':'slope = ∂ρ/∂x',u>10?xs-30:xs+140,520,32,u>10?'#ff8d8d':'#e8ebf1',u>10?'right':'left')}}
+
+function s2(u){
+ const x0=480,v=18,xs=x0+v*u,c=700,R=260;
+ const phi=x=>{const z=(x-c)/R;return Math.abs(z)<1?Math.exp(1-1/(1-z*z)):0},rho=x=>x<xs?2:1;
+ flat(80,30,1120,110,xs);dots(80,30,1120,110,x0,u,v,v/2,0);front(xs,30,110);
+ const graph=(base,f,color,label,fill,show)=>{if(u<show)return;g.globalAlpha=ease(u-show);
+  const p=[];for(let x=80;x<=1200;x+=2)p.push([x,base-f(x)]);
+  if(fill){g.beginPath();g.moveTo(80,base);p.forEach(q=>g.lineTo(...q));g.lineTo(1200,base);g.fillStyle=fill;g.fill()}
+  line([[80,base],[1200,base]],'#566079',2);line(p,color,5);txt(label,90,base-62,28,color,'left',700);g.globalAlpha=1};
+ graph(250,x=>rho(x)*42,col(1),'density ρ',null,0);
+ graph(365,x=>phi(x)*85,'#7ee0c3','test function φ',null,5);
+ graph(495,x=>rho(x)*phi(x)*48,'#e8ebf1','product ρ × φ','rgba(126,224,195,.35)',8);
+ if(u>9)txt('shaded area = ∫ρφ dx',1195,440,26,'#9aa3b5','right');
+ if(u>5){g.globalAlpha=ease(u-5);box(c-R,140,2*R,355,'rgba(126,224,195,.08)');
+  [c-R,c+R].forEach(x=>line([[x,30],[x,495]],'#7ee0c3',4,[10,8]));
+  txt('← the window: where φ > 0 →',c,15,26,'#7ee0c3','center',700);
+  [['gas in →',c-R],['nothing out',c+R]].forEach(([n,x])=>{box(x-80,66,160,38,'rgba(16,20,29,.85)');txt(n,x,86,25)});
+  g.globalAlpha=1}
+ const eq=(y,s,show,dim)=>{if(u<show)return;g.globalAlpha=ease(u-show)*(dim?.45:1);txt(s,80,y,31,'#e8ebf1','left');g.globalAlpha=1};
+ if(u<16){
+  eq(545,'① Original:  ∂ₜρ + ∂ₓ(ρv) = 0     (no derivative at the jump)',0,u>5);
+  eq(605,'② Multiply by φ, integrate:  ∬ φ ∂ₜρ + φ ∂ₓ(ρv) dx dt = 0',5,u>11);
+  eq(665,'③ By parts:  ∬ (ρ ∂ₜφ + ρv ∂ₓφ) dx dt + ∫ρ₀φ₀ dx = 0',11)}
+ else{
+  eq(540,'③  ∬ (ρ ∂ₜφ + ρv ∂ₓφ) dx dt + ∫ρ₀φ₀ dx = 0',16);
+  txt('With φ held still, this says:',80,590,28,'#9aa3b5','left');
+  [['mass in window grows:  d/dt ∫ρφ dx',640],['net inflow:  ∫ρv ∂ₓφ dx',690]].forEach(([n,y])=>{txt(n,590,y,28,'#e8ebf1','right');box(610,y-16,450,32,'#222a3a');box(610,y-16,450*phi(xs),32,'#7ee0c3')});
+  txt('equal',1085,665,30,'#7ee0c3','left',700)}}
+
+function s3(u){
+ const tau=u%7.5,s=44;
+ [[0,'Compression shock'],[1,'Expansion “shock”']].forEach(([bad,name])=>{
+  const y=bad?390:60,x0=bad?650:300,xs=x0+(bad?-s:s)*tau;
+  txt(name,60,y,34,'#e8ebf1','left',700);
+  flat(60,y+35,860,230,xs);
+  if(!bad)dots(60,y+35,860,230,x0,tau,s,s/2,0);
+  else{g.save();g.beginPath();g.rect(60,y+35,860,230);g.clip();g.fillStyle='rgba(255,255,255,.75)';
+   /* exact time reversal of the compression shock */
+   for(let i=-50;i<35;i++){const p0=x0+(i<0?i*24+12:i*48+24),T=7.5-tau,z0=x0-7.5*s,q=z0+ (p0-x0);
+    let p;if(q<z0)p=q+s/2*T;else{const hit=(q-z0)/s;p=T<hit?q:q+s/2*(T-hit)}
+    for(let j=0;j<5;j++){g.beginPath();g.arc(p+(j%2)*22,y+59+j*45,4,0,7);g.fill()}}
+   g.restore()}
+  front(xs,y+35,230);txt(bad?'← front':'front →',xs,y+290,26,'#9aa3b5');
+  const e=clamp(.55+(bad?1:-1)*.38*tau/7.5);
+  box(1000,y+35,70,230,'#222a3a');box(1000,y+265-230*e,70,230*e,bad?'#ff6b6b':'#7ee0c3');
+  line([[985,y+265-230*.55],[1085,y+265-230*.55]],'#fff',3,[8,6]);
+  txt('mechanical',1105,y+90,26,'#9aa3b5','left');txt('energy',1105,y+122,26,'#9aa3b5','left');
+  txt(bad?'created ↑':'lost ↓',1105,y+175,32,bad?'#ff8d8d':'#7ee0c3','left',700)});
+ if(u>8){const k=ease((u-8)/.6);g.save();g.translate(490,540);g.rotate(-.12);g.scale(2-k,2-k);g.globalAlpha=k;
+  box(-190,-48,380,96,'rgba(16,20,29,.9)');g.strokeStyle='#ff6b6b';g.lineWidth=7;g.strokeRect(-190,-48,380,96);txt('REJECTED',0,3,58,'#ff6b6b','center',800);g.restore()}}
+
+function arrow(x,y,ang,L,c='#fff'){const dx=Math.cos(ang)*L/2,dy=Math.sin(ang)*L/2,hx=x+dx,hy=y+dy;
+ line([[x-dx,y-dy],[hx,hy]],c,3);[2.6,-2.6].forEach(a=>line([[hx,hy],[hx+Math.cos(ang+a)*L*.35,hy+Math.sin(ang+a)*L*.35]],c,3))}
+/* velocity direction: speed is equal everywhere. B mixes +-60 degrees, C mixes +-20 and +-87; both average to the same velocity */
+const DC=[20,87,-20,-87].map(a=>a*Math.PI/180);
+const dir=(kind,i,j,w)=>!kind?0:kind==1?(Math.floor((i+j)/w)%2?1:-1)*Math.PI/3:DC[Math.floor((i-j+64)/w)%4];
+function wedge(x,y,w,h,x0,dist,kind){
+ const a=x0+.45*dist,b=x0+1.2*dist;
+ flat(x,y,w,h,a);box(b,y,x+w-b,h,col(0));
+ if(b-a<2)return;
+ box(a,y,b-a,h,col(.6));
+ g.save();g.beginPath();g.rect(a,y,b-a,h);g.clip();
+ for(let i=0;i<30;i++)for(let j=0;j<Math.floor(h/36);j++)arrow(a+22+i*38,y+22+j*36,dir(kind,i,j,2),24);
+ g.restore();line([[a,y],[a,y+h]],'#fff',3,[10,8]);line([[b,y],[b,y+h]],'#fff',3,[10,8])}
+function s4(u){
+ const x0=180,D=340,dist=D*clamp((u-3)/8),lv=u<14?1:u<16?2:3;
+ ['A: one front','B: two fronts','C: same fronts, other arrows'].forEach((n,i)=>{
+  const y=58+i*208;txt(n,80,y-26,28,'#e8ebf1','left',700);
+  if(!i){flat(80,y,520,150,x0+dist);front(x0+dist,y,150);if(dist>60)for(let k=0;x0+dist-30-k*55>95;k++)for(let r=0;r<3;r++)arrow(x0+dist-30-k*55,y+35+r*40,0,24)}
+  else wedge(80,y,520,150,x0,dist,i);
+  /* position-time view: x across, time upward */
+  const X=p=>640+(p-80)/520*200,base=y+138,Y=f=>base-112*f,f=dist/D,ox=X(x0);
+  box(640,y,200,150,'#1a2030');line([[640,base],[840,base]],'#566079',2);
+  if(dist>0){if(!i)line([[ox,base],[X(x0+dist),Y(f)]],'#fff',4);
+   else{g.beginPath();g.moveTo(ox,base);g.lineTo(X(x0+.45*dist),Y(f));g.lineTo(X(x0+1.2*dist),Y(f));g.fillStyle=col(.6);g.fill();
+    line([[X(x0+.45*dist),Y(f)],[ox,base],[X(x0+1.2*dist),Y(f)]],'#fff',3)}
+   line([[640,Y(f)],[840,Y(f)]],'#7ee0c3',2,[6,5])}
+  txt('time ↑',648,y+16,20,'#9aa3b5','left');txt(i?'wedge':'one line',832,base-18,20,'#9aa3b5','right');
+  if(u>18)txt('✓ mass ✓ momentum ✓ energy',840,y-26,22,'#7ee0c3','right');
+  if(u>11){const zx=x0+.82*dist;g.strokeStyle='#7ee0c3';g.lineWidth=4;g.strokeRect(zx-22,y+52,44,44);
+   box(880,y,320,150,col(i?.6:1));g.strokeRect(880,y,320,150);
+   for(let c=0;c<8;c++)for(let r=0;r<4;r++)arrow(900+c*40,y+21+r*36,dir(i,c,r,[4,2,1][lv-1]),26);
+   txt(!i?'magnified':u>14?'finer: step '+lv+' of ∞':'magnified',1200,y-26,24,'#7ee0c3','right')}});
+ const say=u<4?['t = 0: three copies of the same jump.']
+  :u<11?['Left: the gas now. Middle: its history, position across and time upward.','In B and C the two fronts spread apart, sweeping out a wedge.']
+  :u<18?['Inside the wedge, density and speed are uniform, but direction flips.','B and C mix different angles that average to the same motion.']
+  :['All three pass. The laws are only tested as averages (scene 2),','and these rapidly flipping velocities average out correctly.'];
+ say.forEach((l,k)=>txt(l,640,656+k*38,29))}
+
+function s5(u){
+ const verdict=ease((u-18)/1.5),xs=640,prof=(x,n)=>.5-.5*Math.tanh((x-xs)/(170*n)),Y=v=>475-165*v,pink='#ff8d8d',white='#e8ebf1';
+ /* strips and graph share one x scale: front at 640, wedge edges at 310 and 760 */
+ ['A: flat shock','B: wedge','C: another wedge'].forEach((n,i)=>{const y=34+i*74;
+  g.globalAlpha=i?1-.6*verdict:1;
+  if(!i){flat(80,y,1120,42,xs);front(xs,y,42)}else wedge(80,y,1120,42,40,600,i);
+  txt(n,80,y-15,24,i?pink:white,'left',700);g.globalAlpha=verdict;
+  txt(i?'✗ not such a limit':'✓ the limit',1200,y-15,24,i?pink:'#7ee0c3','right',700);g.globalAlpha=1});
+ if(verdict>0){g.globalAlpha=verdict;g.strokeStyle='#7ee0c3';g.lineWidth=5;g.strokeRect(77,31,1126,48);g.globalAlpha=1}
+ line([[xs,76],[xs,Y(1)]],'rgba(255,255,255,.35)',2,[4,6]);
+ [310,760].forEach(x=>line([[x,224],[x,Y(1)+(x>xs?130:0)]],'rgba(255,141,141,.45)',2,[4,6]));
+ txt('density',80,250,24,'#9aa3b5','left');line([[80,265],[80,505],[1200,505]],'#566079',2);
+ line([[80,Y(1)],[xs,Y(1)],[xs,Y(0)],[1200,Y(0)]],white,4,[14,10]);
+ g.globalAlpha=1-.6*verdict;line([[80,Y(1)],[310,Y(1)],[310,Y(.6)],[760,Y(.6)],[760,Y(0)],[1200,Y(0)]],pink,4,[5,8]);g.globalAlpha=1;
+ txt('- - -  A',1190,262,25,white,'right');txt('· · ·  B and C',1190,294,25,pink,'right');
+ const k=ease((u-9)/8),n=Math.exp(mix(0,Math.log(.004),k));
+ if(u>4){g.globalAlpha=ease(u-4);
+  const curve=(m,c,w)=>{const p=[];for(let x=80;x<=1200;x+=2)p.push([x,Y(prof(x,m))]);line(p,c,w)};
+  [1,.45,.15].forEach((m,q)=>{if(n<m)curve(m,['#4c5878','#66759b','#8494bf'][q],3)});
+  curve(n,col(1),7);
+  txt('━━  with viscosity',1190,326,25,col(1),'right',700);
+  /* viscosity slider */
+  const kx=880-400*k;line([[480,544],[880,544]],'#566079',8);line([[480,544],[kx,544]],col(1),8);
+  g.beginPath();g.arc(kx,544,16,0,7);g.fillStyle=col(1);g.fill();
+  txt('viscosity',330,544,28,white,'right',700);txt('0',455,544,28,'#9aa3b5','right');txt('high',910,544,28,'#9aa3b5','left');
+  g.globalAlpha=1}
+ const say=u<4?['A, B and C are the answers from scene 4, all without viscosity.','Which is physical? Dashed and dotted lines show their densities.']
+  :u<9?['Viscosity means friction inside the gas. Real gas has some.','It rounds off the sharp change in density (solid line).']
+  :u<18?['Now turn the viscosity down.','Which shape does the solid line approach?']
+  :['Among limits of this kind of viscous flow,','only the planar shock A (possibly shifted) appears.'];
+ say.forEach((l,q)=>txt(l,640,616+q*42,30))}
+
+const F=[s1,s2,s3,s4,s5];let t=0,playing=false,last=0,cur=-1;
+S.forEach(s=>{const b=document.createElement('button');b.textContent=s.n;b.onclick=()=>{t=s.a;draw();if(!playing)toggle()};$('ch').appendChild(b)});
+function draw(){
+ let i=S.length-1;while(t<S[i].a)i--;
+ g.clearRect(0,0,1280,720);box(0,0,1280,720,'#10141d');F[i](t-S[i].a);if(i==0)legend();
+ const fade=i&&t-S[i].a<.5?1-(t-S[i].a)/.5:0;if(fade&&playing)box(0,0,1280,720,`rgba(16,20,29,${fade})`);
+ if(i!=cur){cur=i;$('cap').textContent=S[i].c;$('note').textContent=S[i].d;[...$('ch').children].forEach((b,j)=>b.setAttribute('aria-current',j==i))}
+ $('sk').value=t;$('tm').textContent=Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0')}
+function loop(now){if(!playing)return;t=Math.min(105,t+Math.min(.1,(now-last)/1000));last=now;if(t>=105){playing=false;$('pp').textContent='Replay'}draw();if(playing)requestAnimationFrame(loop)}
+function toggle(){playing=!playing;if(playing&&t>=105)t=0;$('pp').textContent=playing?'Pause':'Play';if(playing){last=performance.now();requestAnimationFrame(loop)}}
+$('pp').onclick=toggle;C.onclick=toggle;
+$('sk').oninput=e=>{t=+e.target.value;draw()};
+window.seek=v=>{t=v;draw()};
+t=12;draw();t=0;$('sk').value=0;$('tm').textContent='0:00';
+</script></main></body></html>
